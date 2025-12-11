@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MeetSync — Meeting Scheduler</title>
+<style>
+  :root{
+    bg:#f4f7fb; --card:#fff; --accent:#3467c3; --muted:#6b7280;
+    success:#10b981; --danger:#ef4444;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,var(--bg),#eaf0fb);color:#111}
+  header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:16px 20px}
+  .brand{display:flex;gap:12px;align-items:center}
+  .logo{width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,var(--accent),#5aa0ff);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
+  h1{margin:0;font-size:18px}
+  .controls{display:flex;gap:8px;align-items:center}
+  button, .btn{background:var(--accent);color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+  .btn.secondary{background:#fff;color:var(--accent);border:1px solid rgba(52,103,195,.12)}
+  .layout{display:grid;grid-template-columns:320px 1fr;gap:18px;padding:18px}
+  (max-width:900px){ .layout{grid-template-columns:1fr;padding:12px} .side{order:2} .main{order:1} }
+  .card{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(17,24,39,.06)}
+  .side .search{display:flex;gap:8px;margin-bottom:12px}
+  input[type="text"], input[type="date"], input[type="time"], select, textarea{
+    width:100%;padding:8px;border-radius:8px;border:1px solid #e6eefc;background:transparent;
+  }
+  .filters{display:flex;flex-direction:column;gap:10px}
+  .views{display:flex;gap:8px}
+  .small{font-size:13px;color:var(--muted)}
+  .calendar-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .month-nav{display:flex;gap:8px;align-items:center}
+  .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .weekday{padding:6px 8px;font-size:12px;text-align:center;color:var(--muted)}
+  .day{min-height:100px;padding:6px;border-radius:8px;border:1px dashed transparent}
+  .day.today{box-shadow:inset 0 0 0 4px rgba(52,103,195,.06)}
+  .date-num{font-weight:700;font-size:13px;margin-bottom:6px}
+  .event{display:block;padding:4px 6px;border-radius:6px;font-size:12px;margin-bottom:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:linear-gradient(90deg,#dbeafe,#bfdbfe);color:#08306b;cursor:pointer}
+  .event.small{font-size:11px;padding:3px 5px}
+  .day.empty{background:transparent}
+  .day:hover{border-color:rgba(52,103,195,.06)}
+  .list{display:flex;flex-direction:column;gap:8px}
+  .ev-row{display:flex;justify-content:space-between;align-items:center;border-radius:8px;padding:8px;background:#fbfdff;border:1px solid rgba(3,7,18,.03)}
+  .ev-meta{font-size:13px}
+  .muted{color:var(--muted)}
+  footer{padding:18px;text-align:center;color:var(--muted);font-size:13px}
+  /* modal */
+  .modal-backdrop{position:fixed;inset:0;background:rgba(7,11,20,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+  .modal{width:100%;max-width:720px;background:var(--card);border-radius:12px;padding:16px;box-shadow:0 20px 40px rgba(2,6,23,.4)}
+  .row{display:flex;gap:8px}
+  .row > *{flex:1}
+  label{font-size:13px;margin-bottom:6px;display:block}
+  .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+  .tiny{font-size:12px;padding:6px 8px}
+  .pill{padding:4px 8px;border-radius:999px;background:#eef2ff;color:var(--accent);font-weight:600;font-size:12px}
+  .topbar-controls{display:flex;gap:8px;align-items:center}
+  .small-muted{font-size:12px;color:#8b94a6}
+  .export-import{display:flex;gap:8px;align-items:center}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">MS</div>
+    <div>
+      <h1>MeetSync</h1>
+      <div class="small-muted small">Meeting scheduler with calendar integration (local demo)</div>
+    </div>
+  </div>
+
+  <div class="controls topbar-controls">
+    <div class="export-import small">
+      <button id="exportBtn" class="tiny btn secondary">Export</button>
+      <input id="importFile" type="file" accept=".json" style="display:none" />
+      <button id="importBtn" class="tiny btn secondary">Import</button>
+    </div>
+    <button id="newEventBtn" class="btn">+ New Meeting</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="side card">
+    <div class="search">
+      <input id="searchInput" type="text" placeholder="Search by title or participant..." />
+      <select id="viewSelect" aria-label="view select">
+        <option value="month">Month</option>
+        <option value="day">Day</option>
+      </select>
+    </div>
+
+    <div class="filters small-muted">
+      <div>Quick filters</div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="todayBtn" class="btn tiny">Today</button>
+        <button id="upcomingBtn" class="btn tiny secondary">Upcoming</button>
+      </div>
+
+      <div style="margin-top:12px">
+        <label class="small">Go to date</label>
+        <input id="gotoDate" type="date" />
+      </div>
+
+      <div style="margin-top:12px">
+        <label class="small">Reminders</label>
+        <select id="reminderDefault">
+          <option value="0">At time of event</option>
+          <option value="5">5 minutes before</option>
+          <option value="15" selected>15 minutes before</option>
+          <option value="60">1 hour before</option>
+        </select>
+      </div>
+    </div>
+  </aside>
+
+  <section class="main card">
+    <div class="calendar-header">
+      <div class="month-nav">
+        <button id="prevMonth" class="tiny btn secondary">‹</button>
+        <div style="min-width:200px">
+          <div id="currentMonthLabel" style="font-weight:700"></div>
+          <div class="small-muted small" id="currentRange"></div>
+        </div>
+        <button id="nextMonth" class="tiny btn secondary">›</button>
+      </div>
+
+      <div class="views">
+        <div class="pill" id="viewPill">Month View</div>
+      </div>
+    </div>
+
+    <div id="calendarRoot">
+      <!-- Month grid will be injected here -->
+    </div>
+
+    <div style="margin-top:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <div style="font-weight:700">Upcoming meetings</div>
+        <div class="small-muted">You can edit or delete any meeting</div>
+      </div>
+      <div id="upcomingList" class="list"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  MeetSync demo — data stored locally in your browser. For real-world usage integrate with Google/Outlook Calendar APIs and a backend.
+</footer>
+
+<!-- Modal -->
+<div id="modalRoot" style="display:none"></div>
+
+<script>
+ Simple MeetSync (frontend only) 
+   Data model: events: [{id,title,startISO,endISO,description,participants,reminderMin}]
+   Persistence: localStorage ('meetsync.events')
+
+const UID = (_) => '_' + Math.random().toString(36).slice(2,9);
+const STORAGE_KEY = 'meetsync.events.v1';
+
+let state = {
+  mode: 'month', // or 'day'
+  cursor: new Date(), // current visible month/day
+  events: [],
+  filterText: '',
+  reminderDefault: 15
+};
+function loadEvents(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    state.events = raw ? JSON.parse(raw) : [];
+  }catch(e){ state.events = []; }
+}
+function saveEvents(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.events));
+}
+
+//  date helpers
+function startOfMonth(d){ return new Date(d.getFullYear(), d.getMonth(), 1); }
+function endOfMonth(d){ return new Date(d.getFullYear(), d.getMonth()+1, 0); }
+function sameDate(a,b){ return a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate(); }
+function formatDateISO(d){ return d.toISOString().slice(0,10); }
+function formatTime(d){ return d.toTimeString().slice(0,5); }
+function clampDateToLocalISO(dateStr, timeStr){
+  // dateStr: YYYY-MM-DD, timeStr: HH:MM
+  if(!dateStr) return null;
+  return new Date(dateStr + 'T' + (timeStr||'00:00') + ':00').toISOString();
+}
+function parseISO(iso){ return new Date(iso); }
+
+// --- render
+const calendarRoot = document.getElementById('calendarRoot');
+const currentMonthLabel = document.getElementById('currentMonthLabel');
+const currentRange = document.getElementById('currentRange');
+const viewPill = document.getElementById('viewPill');
+const upcomingList = document.getElementById('upcomingList');
+
+function render(){
+  document.getElementById('viewSelect').value = state.mode;
+  viewPill.textContent = state.mode === 'month' ? 'Month View' : 'Day View';
+  const cursor = state.cursor;
+  if(state.mode === 'month') renderMonth(cursor);
+  else renderDay(cursor);
+  renderUpcoming();
+}
+
+function renderMonth(cursor){
+  const start = startOfMonth(cursor);
+  const end = endOfMonth(cursor);
+  currentMonthLabel.textContent = start.toLocaleString(undefined,{month:'long', year:'numeric'});
+  currentRange.textContent = `Showing ${formatDateISO(start)} — ${formatDateISO(end)}`;
+
+  // compute first day to show (start of week)
+  const firstGridDay = new Date(start);
+  firstGridDay.setDate(1 - (firstGridDay.getDay()||7) + 1); // week starts Monday-ish
+  // Build grid of 42 days (6 weeks)
+  const days = [];
+  const tmp = new Date(firstGridDay);
+  for(let i=0;i<42;i++){ days.push(new Date(tmp)); tmp.setDate(tmp.getDate()+1); }
+
+  let html = '<div class="grid">';
+  const weekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  weekdays.forEach(w => html += `<div class="weekday card small">${w}</div>`);
+  days.forEach(d => {
+    const classes = ['day','card'];
+    if(sameDate(d,new Date())) classes.push('today');
+    const isCurrentMonth = d.getMonth() === cursor.getMonth();
+    const dayEvents = eventsForDay(d);
+    html += `<div class="${classes.join(' ')}" data-date="${formatDateISO(d)}" style="${!isCurrentMonth?'opacity:.5':''}">
+      <div class="date-num">${d.getDate()}</div>
+      <div class="events">`;
+    dayEvents.slice(0,3).forEach(ev=>{
+      html += `<div class="event small" data-id="${ev.id}" title="${ev.title} ${formatTime(parseISO(ev.start))}">${formatTime(parseISO(ev.start))} ${ev.title}</div>`;
+    });
+    if(dayEvents.length>3) html += `<div class="small-muted small">${dayEvents.length-3} more</div>`;
+    html += `</div></div>`;
+  });
+  html += '</div>';
+  calendarRoot.innerHTML = html;
+
+  
+  calendarRoot.querySelectorAll('.day').forEach(el=>{
+    el.addEventListener('dblclick', ()=> openEventModal({date:el.dataset.date}));
+    el.addEventListener('click', (ev)=>{
+      const target = ev.target.closest('.event');
+      if(target){ const id = target.dataset.id; openEventModal({id}); }
+    });
+  });
+}
+
+function renderDay(cursor){
+  const dateStr = formatDateISO(cursor);
+  currentMonthLabel.textContent = cursor.toLocaleDateString(undefined,{weekday:'long', month:'long', day:'numeric', year:'numeric'});
+  currentRange.textContent = dateStr;
+  const list = eventsForDay(cursor).sort((a,b)=> new Date(a.start) - new Date(b.start));
+  let html = '<div class="list">';
+  for(const ev of list){
+    html += `<div class="ev-row" data-id="${ev.id}">
+      <div>
+        <div style="font-weight:700">${ev.title}</div>
+        <div class="muted small">${formatTime(parseISO(ev.start))} — ${formatTime(parseISO(ev.end || ev.start))} • ${ev.participants||'—'}</div>
+        <div class="small" style="margin-top:6px">${ev.description||''}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+        <div class="small-muted">${ev.reminderMin?ev.reminderMin+'m before':''}</div>
+        <div style="display:flex;gap:6px">
+          <button class="tiny btn secondary editBtn">Edit</button>
+          <button class="tiny btn" style="background:var(--danger)" data-delete>Delete</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if(list.length===0) html += '<div class="small-muted">No meetings for this day. Double-click the day to add one.</div>';
+  html += '</div>';
+  calendarRoot.innerHTML = html;
+
+  calendarRoot.querySelectorAll('.editBtn').forEach(btn=>{
+    btn.addEventListener('click',(e)=>{
+      const id = e.target.closest('.ev-row').dataset.id;
+      openEventModal({id});
+    });
+  });
+  calendarRoot.querySelectorAll('[data-delete]').forEach(btn=>{
+    btn.addEventListener('click',(e)=>{
+      const id = e.target.closest('.ev-row').dataset.id;
+      if(confirm('Delete this meeting?')){ state.events = state.events.filter(x=>x.id!==id); saveEvents(); render(); }
+    });
+  });
+}
+
+function eventsForDay(date){
+  const day = (date instanceof Date) ? date : new Date(date);
+  const filter = state.filterText.trim().toLowerCase();
+  return state.events.filter(ev=>{
+    const s = parseISO(ev.start);
+    if(!sameDate(s, day)) return false;
+    if(!filter) return true;
+    return (ev.title||'').toLowerCase().includes(filter) || (ev.participants||'').toLowerCase().includes(filter);
+  });
+}
+function renderUpcoming(){
+  const now = new Date();
+  const list = state.events
+    .filter(ev => new Date(ev.start) >= now)
+    .sort((a,b)=> new Date(a.start) - new Date(b.start))
+    .slice(0,10);
+  upcomingList.innerHTML = list.map(ev=>{
+    const when = new Date(ev.start).toLocaleString();
+    return `<div class="ev-row" data-id="${ev.id}">
+      <div style="min-width:0">
+        <div style="font-weight:700">${ev.title}</div>
+        <div class="muted small">${when} • ${ev.participants||'—'}</div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="tiny btn secondary viewBtn">View</button>
+        <button class="tiny btn" style="background:var(--danger)" data-del>Delete</button>
+      </div>
+    </div>`;
+  }).join('') || '<div class="small-muted">No upcoming meetings.</div>';
+
+  upcomingList.querySelectorAll('.viewBtn').forEach(b=>{
+    b.addEventListener('click',(e)=>{
+      const id = e.target.closest('.ev-row').dataset.id; openEventModal({id});
+    });
+  });
+  upcomingList.querySelectorAll('[data-del]').forEach(b=>{
+    b.addEventListener('click',(e)=>{
+      const id = e.target.closest('.ev-row').dataset.id;
+      if(confirm('Delete meeting?')){ state.events = state.events.filter(x=>x.id!==id); saveEvents(); render(); }
+    });
+  });
+}
+const modalRoot = document.getElementById('modalRoot');
+
+function openEventModal({id=null, date=null} = {}){
+  const existing = id ? state.events.find(e=>e.id===id) : null;
+  const dt = existing ? parseISO(existing.start) : (date ? new Date(date) : state.cursor);
+  const formHTML = `
+  <div class="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:700">${existing? 'Edit meeting' : 'New meeting'}</div>
+        <button id="closeModal" class="tiny btn secondary">Close</button>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:12px;flex-direction:column">
+        <div>
+          <label>Title</label>
+          <input id="evTitle" type="text" value="${existing? escapeHtml(existing.title) : ''}" />
+        </div>
+        <div class="row">
+          <div>
+            <label>Start date</label>
+            <input id="evStartDate" type="date" value="${formatDateISO(dt)}" />
+          </div>
+          <div>
+            <label>Start time</label>
+            <input id="evStartTime" type="time" value="${existing ? formatTime(parseISO(existing.start)) : formatTime(dt)}" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>End date</label>
+            <input id="evEndDate" type="date" value="${existing ? formatDateISO(parseISO(existing.end || existing.start)) : formatDateISO(dt)}" />
+          </div>
+          <div>
+            <label>End time</label>
+            <input id="evEndTime" type="time" value="${existing ? formatTime(parseISO(existing.end || existing.start)) : formatTime(new Date(dt.getTime()+30*60000))}" />
+          </div>
+        </div>
+
+        <div>
+          <label>Participants (comma separated)</label>
+          <input id="evParticipants" type="text" value="${existing? escapeHtml(existing.participants) : ''}" />
+        </div>
+
+        <div>
+          <label>Description</label>
+          <textarea id="evDesc" rows="3">${existing? escapeHtml(existing.description) : ''}</textarea>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center">
+          <label style="min-width:80px">Reminder</label>
+          <select id="evReminder">
+            <option value="0">At time</option>
+            <option value="5">5 minutes before</option>
+            <option value="15">15 minutes before</option>
+            <option value="60">1 hour before</option>
+          </select>
+          <div class="small-muted small" style="margin-left:auto">Local-only reminders — allow notifications to get system popups</div>
+        </div>
+
+        <div class="actions">
+          ${existing? `<button id="deleteEv" class="tiny btn" style="background:var(--danger)">Delete</button>` : ''}
+          <button id="saveEv" class="tiny btn">${existing? 'Save' : 'Create'}</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+  modalRoot.innerHTML = formHTML;
+  modalRoot.style.display = 'block';
+
+  // populate reminder default
+  document.getElementById('evReminder').value = existing ? (existing.reminderMin || 0) : (state.reminderDefault || 15);
+
+  
+  document.getElementById('closeModal').addEventListener('click', closeModal);
+  document.getElementById('saveEv').addEventListener('click', ()=>{
+    const title = document.getElementById('evTitle').value.trim() || 'Untitled';
+    const startISO = clampDateToLocalISO(document.getElementById('evStartDate').value, document.getElementById('evStartTime').value);
+    const endISO = clampDateToLocalISO(document.getElementById('evEndDate').value, document.getElementById('evEndTime').value);
+    const participants = document.getElementById('evParticipants').value.trim();
+    const description = document.getElementById('evDesc').value.trim();
+    const reminderMin = parseInt(document.getElementById('evReminder').value || '0',10);
+
+    if(!startISO){ alert('Start date/time required'); return; }
+    if(new Date(endISO) < new Date(startISO)){ alert('End must be after start'); return; }
+
+    if(existing){
+      existing.title = title; existing.start = startISO; existing.end = endISO; existing.participants = participants; existing.description = description; existing.reminderMin = reminderMin;
+    }else{
+      state.events.push({ id: UID(), title, start: startISO, end: endISO, participants, description, reminderMin });
+    }
+    saveEvents();
+    scheduleRemindersForEvent(existing ? existing : state.events[state.events.length-1]);
+    closeModal(); render();
+  });
+
+  if(existing){
+    document.getElementById('deleteEv').addEventListener('click', ()=>{
+      if(confirm('Delete this meeting?')){ state.events = state.events.filter(x=>x.id!==existing.id); saveEvents(); closeModal(); render(); }
+    });
+  }
+
+  // close modal by clicking backdrop
+  modalRoot.querySelector('.modal-backdrop').addEventListener('click', (e)=>{
+    if(e.target === modalRoot.querySelector('.modal-backdrop')) closeModal();
+  });
+
+  function closeModal(){ modalRoot.innerHTML=''; modalRoot.style.display='none'; }
+}
+
+function escapeHtml(s=''){ return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
+
+// --- reminders (simple)
+function scheduleAllReminders(){
+  // clear existing timers by reassigning array (we won't store timers). We'll schedule only events in the future.
+  state.events.forEach(ev => scheduleRemindersForEvent(ev));
+}
+const _timers = {};
+function scheduleRemindersForEvent(ev){
+  try{
+    if(!ev || !ev.start) return;
+    // clear old timer
+    if(_timers[ev.id]) { clearTimeout(_timers[ev.id]); delete _timers[ev.id]; }
+    const start = new Date(ev.start);
+    const reminderMin = ev.reminderMin || 0;
+    const remindAt = new Date(start.getTime() - reminderMin*60000);
+    const now = new Date();
+    const delay = remindAt - now;
+    if(delay <= 0 || delay > 1000*60*60*24*30) return; // skip past or too far (30 days)
+    _timers[ev.id] = setTimeout(()=>{
+      showReminder(ev);
+      delete _timers[ev.id];
+    }, delay);
+  }catch(e){}
+}
+function showReminder(ev){
+  const title = 'MeetSync reminder: ' + ev.title;
+  const body = `${new Date(ev.start).toLocaleString()} • ${ev.participants || ''}`;
+  if('Notification' in window && Notification.permission === 'granted'){
+    new Notification(title, { body });
+  } else {
+    alert(title + '\n' + body);
+  }
+}
+
+document.getElementById('newEventBtn').addEventListener('click', ()=> openEventModal({date:formatDateISO(state.cursor)}));
+document.getElementById('prevMonth').addEventListener('click', ()=>{
+  if(state.mode==='month'){ state.cursor = new Date(state.cursor.getFullYear(), state.cursor.getMonth()-1, 1); }
+  else { state.cursor.setDate(state.cursor.getDate()-1); }
+  render();
+});
+document.getElementById('nextMonth').addEventListener('click', ()=>{
+  if(state.mode==='month'){ state.cursor = new Date(state.cursor.getFullYear(), state.cursor.getMonth()+1, 1); }
+  else { state.cursor.setDate(state.cursor.getDate()+1); }
+  render();
+});
+document.getElementById('viewSelect').addEventListener('change', (e)=> { state.mode = e.target.value; render(); });
+document.getElementById('searchInput').addEventListener('input',(e)=>{ state.filterText = e.target.value; render(); });
+document.getElementById('todayBtn').addEventListener('click', ()=> { state.cursor = new Date(); render(); });
+document.getElementById('upcomingBtn').addEventListener('click', ()=> { state.mode='day'; state.cursor = new Date(); render(); });
+document.getElementById('gotoDate').addEventListener('change', (e)=> { if(e.target.value) { state.cursor = new Date(e.target.value); render(); }});
+document.getElementById('reminderDefault').addEventListener('change', (e)=> { state.reminderDefault = parseInt(e.target.value||'0',10); });
+
+document.getElementById('exportBtn').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(state.events, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'meetsync-events.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+document.getElementById('importBtn').addEventListener('click', ()=> document.getElementById('importFile').click());
+document.getElementById('importFile').addEventListener('change', (e)=>{
+  const f = e.target.files[0]; if(!f) return;
+  const reader = new FileReader(); reader.onload = (ev)=>{
+    try{
+      const arr = JSON.parse(ev.target.result);
+      if(Array.isArray(arr)){ state.events = arr; saveEvents(); scheduleAllReminders(); render(); alert('Imported '+arr.length+' events'); }
+      else alert('Invalid file format');
+    }catch(err){ alert('Import error: '+err.message); }
+  }; reader.readAsText(f);
+});
+
+// click on calendar cells handled in renderMonth
+// global keyboard: n = new event, / focus search
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'n') openEventModal({date:formatDateISO(state.cursor)});
+  if(e.key === '/') { e.preventDefault(); document.getElementById('searchInput').focus(); }
+});
+
+// init
+function init(){
+  loadEvents();
+  // request notification permission but don't force immediate popup
+  if('Notification' in window && Notification.permission === 'default'){
+    try{ Notification.requestPermission(); }catch(e){}
+  }
+  scheduleAllReminders();
+  render();
+}
+init();
+
+</script>
+</body>
+</html>
